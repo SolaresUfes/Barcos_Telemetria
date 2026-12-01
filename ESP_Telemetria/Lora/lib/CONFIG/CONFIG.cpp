@@ -107,6 +107,53 @@ size_t lerRespostaUart(HardwareSerial& serial, uint8_t* buffer, size_t maxLen, u
 
 } // namespace
 
+/**
+ * Funções de decodificação: fazem o caminho inverso de montarReg0/1/3, isto é, pegam
+ * os bits crus de um registrador e devolvem um texto legível para o Monitor Serial.
+ * Todas usam tabelas indexadas pelo valor dos bits (assim, um valor reservado/inesperado
+ * nunca estoura o vetor, pois o índice é sempre limitado pela máscara de bits).
+ */
+const char* textoBaud(uint8_t reg0) {
+  static const char* const tabela[8] = {
+    "1200 bps", "2400 bps", "4800 bps", "9600 bps",
+    "19200 bps", "38400 bps", "57600 bps", "115200 bps"
+  };
+  return tabela[(reg0 >> 5) & 0x07];
+}
+
+const char* textoParidade(uint8_t reg0) {
+  static const char* const tabela[4] = { "8N1", "8O1", "8E1", "8N1" }; // 11b equivale a 8N1
+  return tabela[(reg0 >> 3) & 0x03];
+}
+
+const char* textoAirDataRate(uint8_t reg0) {
+  // Valores 000b, 001b e 010b são todos 2.4 kbps segundo o datasheet.
+  static const char* const tabela[8] = {
+    "2.4 kbps", "2.4 kbps", "2.4 kbps", "4.8 kbps",
+    "9.6 kbps", "19.2 kbps", "38.4 kbps", "62.5 kbps"
+  };
+  return tabela[reg0 & 0x07];
+}
+
+const char* textoTamanhoPacote(uint8_t reg1) {
+  static const char* const tabela[4] = { "200 bytes", "128 bytes", "64 bytes", "32 bytes" };
+  return tabela[(reg1 >> 6) & 0x03];
+}
+
+// Potências para a versão 30 dBm (1 W) do módulo, que é a usada no projeto.
+const char* textoPotencia(uint8_t reg1) {
+  static const char* const tabela[4] = { "30 dBm (1 W)", "27 dBm", "24 dBm", "21 dBm" };
+  return tabela[reg1 & 0x03];
+}
+
+// Ciclo WOR: 000b = 500 ms, 001b = 1000 ms, ... 111b = 4000 ms (passos de 500 ms).
+uint16_t cicloWorMs(uint8_t reg3) {
+  return static_cast<uint16_t>(((reg3 & 0x07) + 1) * 500);
+}
+
+const char* textoLigado(bool ligado) {
+  return ligado ? "LIGADO" : "desligado";
+}
 
 // ============================================================================
 // SEÇÃO 2: PINO AUX E CONTROLE FÍSICO DOS PINOS DE MODO (M0 e M1)
@@ -321,8 +368,87 @@ bool LORA_configurar_modulo(const LoRaConfig& cfg, bool salvarNaEeprom) {
 /**
  * Consulta os 8 registradores atuais do módulo LoRa e imprime no Monitor Serial
  * os valores decodificados (endereço, frequência em MHz e flags ativadas).
+ *
+ * Não altera nada no módulo: só envia o comando de leitura 0xC1 0x00 0x08
+ * ("a partir do registrador 00H, leia 8 bytes").
+ *
+ * @return true se o módulo respondeu com um quadro de leitura válido; false caso
+ *         contrário (sem resposta, comando recusado, resposta curta ou inesperada).
  */
 bool LORA_ler_configuracao() {
+  // PASSO 1: Modo 3 (M0=1, M1=1). Fora dele o módulo trata os bytes como dados de RF.
   LORA_definir_modo(LoRaOperatingMode::ConfigSleep);
-  return false; // Temporário até implementar a leitura dos registradores
+
+  // PASSO 2: Serial2 em 9600 bps 8N1 (obrigatório no Modo 3) e buffer limpo.
+  Serial2.begin(BAUD_MODULOS, SERIAL_8N1, RX_CONFIG, TX_CONFIG);
+  limparBufferSerial(Serial2);
+
+  // PASSO 3: Envia o comando de leitura (3 bytes) e espera a transmissão terminar.
+  const uint8_t comando[3] = { 0xC1, 0x00, 0x08 };
+
+  Serial.println("\n=== LENDO CONFIGURACAO LORA ===");
+  Serial.print("Enviado (Hex):  ");
+  imprimirHexBuffer(comando, sizeof(comando));
+
+  Serial2.write(comando, sizeof(comando));
+  Serial2.flush();
+
+  // PASSO 4: Lê a resposta. Quando dá certo vem: C1 00 08 + 8 bytes (registradores 00H a 07H).
+  uint8_t resposta[16] = {0};
+  const size_t bytesLidos = lerRespostaUart(Serial2, resposta, sizeof(resposta), UART_TIMEOUT_MS);
+
+  bool sucesso = false;
+
+  if (bytesLidos == 0) {
+    Serial.println("[ERRO] Timeout: Nenhuma resposta do modulo LoRa. Verifique RX/TX e M0/M1.");
+  } else {
+    Serial.print("Recebido (Hex): ");
+    imprimirHexBuffer(resposta, bytesLidos);
+
+    if (bytesLidos >= 11 && resposta[0] == 0xC1 && resposta[1] == 0x00 && resposta[2] == 0x08) {
+      // Os registradores começam depois dos 3 bytes de cabeçalho.
+      const uint8_t addh = resposta[3];
+      const uint8_t addl = resposta[4];
+      const uint8_t reg0 = resposta[5];
+      const uint8_t reg1 = resposta[6];
+      const uint8_t reg2 = resposta[7];
+      const uint8_t reg3 = resposta[8];
+      // resposta[9] e resposta[10] são CRYPT_H/L: o módulo sempre devolve 0x00 0x00
+      // (registradores somente escrita), então não há o que mostrar.
+
+      const uint16_t endereco = (static_cast<uint16_t>(addh) << 8) | addl;
+
+      Serial.println("--- Registradores decodificados ---");
+      Serial.printf("Endereco (00H/01H): 0x%04X\n", endereco);
+      if (endereco == 0x0000 || endereco == 0xFFFF) {
+        Serial.println("  (endereco de broadcast/monitor: recebe de todos no canal)");
+      }
+      Serial.printf("REG0 (02H) = 0x%02X\n", reg0);
+      Serial.printf("  UART:          %s, %s\n", textoBaud(reg0), textoParidade(reg0));
+      Serial.printf("  Air data rate: %s\n", textoAirDataRate(reg0));
+      Serial.printf("REG1 (03H) = 0x%02X\n", reg1);
+      Serial.printf("  Sub-pacote:    %s\n", textoTamanhoPacote(reg1));
+      Serial.printf("  RSSI ambiente: %s\n", textoLigado((reg1 >> 5) & 0x01));
+      Serial.printf("  Potencia TX:   %s\n", textoPotencia(reg1));
+      Serial.printf("REG2 (04H) = 0x%02X\n", reg2);
+      Serial.printf("  Canal:         %u (%.3f MHz)\n", reg2, 850.125f + reg2);
+      Serial.printf("REG3 (05H) = 0x%02X\n", reg3);
+      Serial.printf("  RSSI no pacote: %s\n", textoLigado((reg3 >> 7) & 0x01));
+      Serial.printf("  Modo de TX:    %s\n", ((reg3 >> 6) & 0x01) ? "Fixo (ponto a ponto)" : "Transparente");
+      Serial.printf("  LBT:           %s\n", textoLigado((reg3 >> 4) & 0x01));
+      Serial.printf("  WOR TX:        %s\n", textoLigado((reg3 >> 3) & 0x01));
+      Serial.printf("  Ciclo WOR:     %u ms\n", cicloWorMs(reg3));
+      Serial.println("Chave de criptografia: nao legivel (somente escrita)");
+
+      sucesso = true;
+    } else if (bytesLidos >= 3 && resposta[0] == 0xFF && resposta[1] == 0xFF && resposta[2] == 0xFF) {
+      Serial.println("[ERRO] Modulo retornou 0xFF 0xFF 0xFF (Formato de comando invalido).");
+    } else {
+      Serial.println("[ERRO] Resposta inesperada ou incompleta do modulo.");
+    }
+  }
+
+  // PASSO 5: Devolve o módulo ao Modo Normal (M0=0, M1=0), como LORA_configurar_modulo().
+  LORA_definir_modo(LoRaOperatingMode::Normal);
+  return sucesso;
 }
