@@ -4,7 +4,7 @@
 #include "RECEPTOR.h"
 #include "EMISSOR.h"
 
-// /////////////////////////////////////////////
+// // /////////////////////////////////////////////
 // /*                 RECEPTOR               */
 // void setup(){
 //     Serial.begin(BAUD_SERIAL);
@@ -15,7 +15,11 @@
 //     cfg.enablePacketRssi  = true;
 //     cfg.enableAmbientRssi = true;
 //     cfg.address           = 0x0000;
-//     LORA_configurar_modulo(cfg, false);
+//     cfg.airDataRate       = LoRaAirDataRate::Rate62_5k; // Mais velocidade, menos alcance
+//     cfg.txPower           = LoRaTxPower::Level3_Low;   // 21 dBm de potência (versão 30 dBm)
+//     if (LORA_configurar_modulo(cfg, true)) {
+//       LORA_ler_configuracao();   // imprime o que o módulo realmente tem
+//     }
 
 //     // Depois da configuração o módulo já está em modo normal a 115200
 //     Serial2.end();
@@ -40,36 +44,42 @@
 
 /////////////////////////////////////////////
 /*                 EMISSOR                 */
-// int contador = 1;
+int contador = 1;
 
-// void setup() {
-//   Serial.begin(BAUD_SERIAL);
+void setup() {
+  Serial.begin(BAUD_SERIAL);
 
-//     LoRaConfig cfg;
-//     cfg.address           = 0x0001;   // igual ao emissor
-//     cfg.enableAmbientRssi = true;     // necessário para o comando de RSSI
-//     cfg.enablePacketRssi  = false;    // não vamos usar o byte anexado
-//     LORA_configurar_modulo(cfg, false);
-// }
-
-// void loop() {
-//   String pacote = "TELEMETRIA_SOLARES | Pacote_ID: " + String(contador);
-  
-//   LORA_enviar_pacote(pacote);
-  
-//   contador++;
-//   delay(1000);
-// }
-
-void setup(){
-  // Configura o módulo para baixa potência e sensibilidade
   LoRaConfig cfg;
+  cfg.uartBaud          = LoRaUartBaud::Baud115200;
+  cfg.enablePacketRssi  = true;
+  cfg.enableAmbientRssi = true;
+  cfg.address           = 0x0000;
   cfg.airDataRate       = LoRaAirDataRate::Rate62_5k; // Mais velocidade, menos alcance
   cfg.txPower           = LoRaTxPower::Level3_Low;   // 21 dBm de potência (versão 30 dBm)
-  LORA_configurar_modulo(cfg);                       // true = grava na EEPROM (0xC0)
-
-  // Faz a leitura pra confirmar se os dados foram gravados corretamente
-  if (LORA_configurar_modulo(cfg, false)) {
+  if (LORA_configurar_modulo(cfg, true)) {
     LORA_ler_configuracao();   // imprime o que o módulo realmente tem
   }
+
 }
+
+void loop() {
+  String pacote = "TELEMETRIA_SOLARES | Pacote_ID: " + String(contador);
+  
+  LORA_enviar_pacote(pacote);
+  
+  contador++;
+  delay(500);
+}
+
+// void setup(){
+//   // Configura o módulo para baixa potência e sensibilidade
+//   LoRaConfig cfg;
+//   cfg.airDataRate       = LoRaAirDataRate::Rate62_5k; // Mais velocidade, menos alcance
+//   cfg.txPower           = LoRaTxPower::Level3_Low;   // 21 dBm de potência (versão 30 dBm)
+//   LORA_configurar_modulo(cfg);                       // true = grava na EEPROM (0xC0)
+
+//   // Faz a leitura pra confirmar se os dados foram gravados corretamente
+//   if (LORA_configurar_modulo(cfg, false)) {
+//     LORA_ler_configuracao();   // imprime o que o módulo realmente tem
+//   }
+// }
