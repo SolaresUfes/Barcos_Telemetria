@@ -4,82 +4,77 @@
 #include "RECEPTOR.h"
 #include "EMISSOR.h"
 
-// // /////////////////////////////////////////////
-// /*                 RECEPTOR               */
-// void setup(){
-//     Serial.begin(BAUD_SERIAL);
-//     LORA_iniciar_modulo_receptor();
-    
-//     LoRaConfig cfg;
-//     cfg.uartBaud          = LoRaUartBaud::Baud115200;
-//     cfg.enablePacketRssi  = true;
-//     cfg.enableAmbientRssi = true;
-//     cfg.address           = 0x0000;
-//     cfg.airDataRate       = LoRaAirDataRate::Rate62_5k; // Mais velocidade, menos alcance
-//     cfg.txPower           = LoRaTxPower::Level3_Low;   // 21 dBm de potência (versão 30 dBm)
-//     if (LORA_configurar_modulo(cfg, true)) {
-//       LORA_ler_configuracao();   // imprime o que o módulo realmente tem
-//     }
 
-//     // Depois da configuração o módulo já está em modo normal a 115200
-//     Serial2.end();
-//     Serial2.begin(115200, SERIAL_8N1, RX_RECEPTOR, TX_RECEPTOR);
-    
-//     iniciar_NeoPixel();
-// }
 
-// static unsigned long ultimoPacote = 0;
-
-// void loop(){
-//     LORA_printar_pacote();
-//     int rssi = lerIntensidadePacote();
-//     if (rssi != 0) {
-//         ultimoPacote = millis();
-//         atualizar_cor_RSSI(rssi);
-//     }
-//     if (ultimoPacote != 0 && millis() - ultimoPacote > 5000) {
-//         atualizar_cor_RSSI(-120);   // sem sinal: vermelho
-//     }
-// }
-
-/////////////////////////////////////////////
-/*                 EMISSOR                 */
-int contador = 1;
+// RX
 
 void setup() {
   Serial.begin(BAUD_SERIAL);
+  delay(2000);
 
   LoRaConfig cfg;
-  cfg.uartBaud          = LoRaUartBaud::Baud115200;
-  cfg.enablePacketRssi  = true;
-  cfg.enableAmbientRssi = true;
-  cfg.address           = 0x0000;
-  cfg.airDataRate       = LoRaAirDataRate::Rate62_5k; // Mais velocidade, menos alcance
-  cfg.txPower           = LoRaTxPower::Level3_Low;   // 21 dBm de potência (versão 30 dBm)
+  cfg.uartBaud    = LoRaUartBaud::Baud115200;
+  cfg.airDataRate = LoRaAirDataRate::Rate62_5k;
+  cfg.txPower     = LoRaTxPower::Level3_Low;
   if (LORA_configurar_modulo(cfg, true)) {
     LORA_ler_configuracao();   // imprime o que o módulo realmente tem
   }
 
+  // reabre a serial do LoRa na mesma velocidade gravada no modulo
+  Serial2.end();
+  Serial2.begin(115200, SERIAL_8N1, RX_CONFIG, TX_CONFIG);
 }
 
 void loop() {
-  String pacote = "TELEMETRIA_SOLARES | Pacote_ID: " + String(contador);
-  
-  LORA_enviar_pacote(pacote);
-  
-  contador++;
-  delay(500);
+  if (Serial2.available()) {
+    Serial.write(Serial2.read());
+  }
 }
 
-// void setup(){
-//   // Configura o módulo para baixa potência e sensibilidade
-//   LoRaConfig cfg;
-//   cfg.airDataRate       = LoRaAirDataRate::Rate62_5k; // Mais velocidade, menos alcance
-//   cfg.txPower           = LoRaTxPower::Level3_Low;   // 21 dBm de potência (versão 30 dBm)
-//   LORA_configurar_modulo(cfg);                       // true = grava na EEPROM (0xC0)
 
-//   // Faz a leitura pra confirmar se os dados foram gravados corretamente
-//   if (LORA_configurar_modulo(cfg, false)) {
-//     LORA_ler_configuracao();   // imprime o que o módulo realmente tem
-//   }
+
+// TX
+
+// volatile bool auxCaiu = false;
+// void IRAM_ATTR auxDesceu() { auxCaiu = true; }
+
+// int contador = 1;
+
+// void setup() {
+//   Serial.begin(BAUD_SERIAL);
+//   delay(2000);
+
+//   LoRaConfig cfg;
+//   cfg.uartBaud    = LoRaUartBaud::Baud115200;
+//   cfg.airDataRate = LoRaAirDataRate::Rate62_5k;
+//   cfg.txPower     = LoRaTxPower::Level3_Low;
+
+//   bool ok = LORA_configurar_modulo(cfg, false);
+//   Serial.println(ok ? "MODULO RESPONDEU" : "MODULO NAO RESPONDEU");
+
+//   Serial2.end();
+//   Serial2.begin(115200, SERIAL_8N1, RX_CONFIG, TX_CONFIG);
+
+//   LORA_iniciar_aux(AUX_CONFIG);
+//   attachInterrupt(digitalPinToInterrupt(AUX_CONFIG), auxDesceu, FALLING);
+// }
+
+// void loop() {
+//   LORA_aguardar_aux_livre(AUX_CONFIG, AUX_TIMEOUT_TX_MS);
+//   auxCaiu = false;
+
+//   Serial2.println("Pacote " + String(contador));
+//   Serial2.flush();
+//   delay(100);
+
+//   Serial.print("Pacote " + String(contador));
+//   if (!auxCaiu)
+//     Serial.println(" -> SEM REACAO do modulo (AUX nao desceu)");
+//   else if (digitalRead(AUX_CONFIG) == LOW)
+//     Serial.println(" -> AUX preso em BAIXO");
+//   else
+//     Serial.println(" -> modulo reagiu (AUX desceu e subiu)");
+
+//   contador++;
+//   delay(1000);
 // }
