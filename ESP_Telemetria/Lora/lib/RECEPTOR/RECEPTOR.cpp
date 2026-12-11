@@ -25,7 +25,9 @@ static uint32_t contPacotes = 0;
 static const uint8_t CMD_RSSI[6] = {0xC0, 0xC1, 0xC2, 0xC3, 0x00, 0x02};
 
 void LORA_iniciar_modulo_receptor(){
-  Serial2.begin(BAUD_MODULOS, SERIAL_8N1, RX_RECEPTOR, TX_RECEPTOR);
+  // Modo normal: mesma velocidade gravada no modulo (cfg.uartBaud), NAO os 9600 da configuracao.
+  Serial2.end();
+  Serial2.begin(BAUD_LORA, SERIAL_8N1, RX_RECEPTOR, TX_RECEPTOR);
 
   // O pino é configurado pelo helper (idempotente) ANTES do attachInterrupt, para que
   // nenhum pinMode() posterior (ex.: dentro de LORA_configurar_modulo) desfaça a ISR.

@@ -8,7 +8,9 @@
 void LORA_iniciar_modulo_emissor(){
 
   LORA_iniciar_aux(AUX_EMISSOR);
-  Serial2.begin(BAUD_MODULOS, SERIAL_8N1, RX_EMISSOR, TX_EMISSOR);
+  // Modo normal: mesma velocidade gravada no modulo (cfg.uartBaud), NAO os 9600 da configuracao.
+  Serial2.end();
+  Serial2.begin(BAUD_LORA, SERIAL_8N1, RX_EMISSOR, TX_EMISSOR);
 
   // Depois de ligar, o módulo faz um autoteste e mantém o AUX em BAIXO até terminar.
   bool pronto = LORA_aguardar_aux_livre(AUX_EMISSOR, AUX_TIMEOUT_MODO_MS);
