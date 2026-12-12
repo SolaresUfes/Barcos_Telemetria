@@ -2,7 +2,8 @@
 
 /* Definições de BAUD */
 
-#define BAUD_MODULOS 9600
+#define BAUD_MODULOS 9600   // Obrigatorio no modo de configuracao (M0=1, M1=1)
+#define BAUD_LORA 115200    // UART em modo normal: tem que bater com cfg.uartBaud gravado no modulo
 #define BAUD_SERIAL 115200
 
 /* Definições de pinos - RECEPTOR (Base ESP32-S3) */
